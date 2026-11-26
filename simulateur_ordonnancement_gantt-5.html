@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Simulateur d'ordonnancement - Diagramme de Gantt</title>
+<style>
+:root{--navy:#14213d;--blue:#2563eb;--bg:#f3f6fb;--line:#dbe3ef;--text:#172033}
+*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;background:var(--bg);color:var(--text)}
+header{background:linear-gradient(120deg,#14213d,#2456a6);color:white;padding:28px 5%;text-align:center}
+header h1{margin:0 0 8px;font-size:clamp(22px,4vw,32px)}header p{margin:0;color:#dbeafe}
+main{max-width:1150px;margin:24px auto;padding:0 16px}
+.card{background:white;border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:18px;box-shadow:0 5px 18px #14213d0b}
+h2{font-size:20px;margin:0 0 16px;color:var(--navy)}
+.controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;align-items:end}
+label{display:block;font-weight:600;font-size:13px;margin-bottom:6px}
+input,select,button{font:inherit}
+input,select{width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:8px;background:white}
+button{border:0;border-radius:8px;padding:11px 16px;font-weight:700;cursor:pointer}
+.primary{background:var(--blue);color:white}.secondary{background:#e8eef9;color:#18345f}.danger{background:#fee2e2;color:#991b1b}
+.actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:14px}
+.table-wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:580px}
+th,td{padding:10px;text-align:center;border-bottom:1px solid var(--line);font-size:14px}
+th{background:#eef3fb;color:#20365c}
+.hint{font-size:13px;color:#64748b;line-height:1.5}
+.gantt-scroll{overflow-x:auto;padding:10px 2px}
+#gantt{display:flex;min-width:max-content;align-items:stretch;border:1px solid #94a3b8;border-radius:8px;overflow:hidden}
+.block{min-width:56px;height:64px;display:flex;flex-direction:column;justify-content:center;align-items:center;border-right:1px solid white;color:#10203c;font-weight:700;font-size:13px}
+.block small{font-weight:400;margin-top:5px}
+.timeline{display:flex;min-width:max-content;position:relative;height:25px}
+.tick{font-size:12px;color:#475569;transform:translateX(-50%);position:absolute;top:5px}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.metric{background:#f1f6ff;border:1px solid #dbeafe;border-radius:10px;padding:14px}
+.metric span{display:block;color:#52627a;font-size:12px}.metric strong{display:block;font-size:23px;color:#1646a0;margin-top:5px}
+.status{padding:10px;border-radius:8px;background:#eff6ff;color:#1e40af;font-size:14px;margin-top:12px}
+footer{text-align:center;color:#64748b;padding:20px;font-size:12px}
+@media(max-width:600px){.card{padding:15px}header{padding:22px 12px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Simulateur d'ordonnancement des processus</h1>
+  <p>Diagramme de Gantt • Temps de rotation • Temps d'attente</p>
+</header>
+<main>
+<section class="card">
+  <h2>1. Paramètres de simulation</h2>
+  <div class="controls">
+    <div><label for="algorithm">Algorithme</label>
+      <select id="algorithm">
+        <option value="fcfs">PEPS / FCFS</option>
+        <option value="sjf">SJF (non préemptif)</option>
+        <option value="srtf">SRT (préemptif)</option>
+        <option value="rr">TOURNIQUET / Round Robin</option>
+        <option value="priority">PRIORITÉ</option>
+      </select>
+    </div>
+    <div id="quantumWrap" hidden><label for="quantum">Quantum (Round Robin)</label><input id="quantum" type="number" min="1" step="1" value="2"></div>
+    <div id="priorityWrap" hidden><label for="priorityMode">Mode de priorité</label>
+      <select id="priorityMode"><option value="non">Non préemptif</option><option value="pre">Préemptif</option></select>
+    </div>
+    <div><label for="priorityRule">Règle de priorité</label>
+      <select id="priorityRule"><option value="low">Plus petit nombre = priorité élevée</option><option value="high">Plus grand nombre = priorité élevée</option></select>
+    </div>
+  </div>
+  <p class="hint">Pour chaque processus, indiquez son temps d'arrivée et sa durée d'exécution. La priorité est utilisée par l'algorithme PRIORITÉ. En cas d'égalité, l'ordre d'arrivée puis l'ordre de saisie départagent les processus.</p>
+</section>
+
+<section class="card">
+  <h2>2. Saisie des processus</h2>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Processus</th><th>Arrivée (AT)</th><th>Exécution (BT)</th><th>Priorité</th><th>Action</th></tr></thead>
+    <tbody id="processRows"></tbody>
+  </table>
+  </div>
+  <div class="actions">
+    <button class="secondary" id="addBtn">+ Ajouter un processus</button>
+    <button class="primary" id="runBtn">Calculer et afficher le Gantt</button>
+    <button class="secondary" id="exampleBtn">Charger un exemple</button>
+    <button class="danger" id="resetBtn">Réinitialiser</button>
+  </div>
+  <div id="message" aria-live="polite"></div>
+</section>
+
+<section class="card">
+  <h2>3. Diagramme de Gantt</h2>
+  <div class="gantt-scroll"><div id="gantt"><div style="padding:20px;color:#64748b">Lancez une simulation pour afficher le diagramme.</div></div><div class="timeline" id="timeline"></div></div>
+  <p class="hint">Chaque bloc représente une période d'occupation du processeur. « Inactif » indique une période sans processus prêt.</p>
+</section>
+
+<section class="card">
+  <h2>4. Résultats et statistiques</h2>
+  <div class="metrics">
+    <div class="metric"><span>Temps de rotation moyen</span><strong id="avgTat">—</strong></div>
+    <div class="metric"><span>Temps d'attente moyen</span><strong id="avgWait">—</strong></div>
+    <div class="metric"><span>Nombre de processus</span><strong id="count">—</strong></div>
+  </div>
+  <div class="table-wrap" style="margin-top:18px">
+  <table>
+    <thead><tr><th>Processus</th><th>Arrivée (AT)</th><th>Exécution (BT)</th><th>Priorité</th><th>Fin (CT)</th><th>Rotation (TAT)</th><th>Attente (WT)</th></tr></thead>
+    <tbody id="results"><tr><td colspan="7" class="hint">Aucun résultat pour le moment.</td></tr></tbody>
+  </table>
+  </div>
+  <div class="actions"><button class="secondary" id="csvBtn">Exporter les résultats en CSV</button><button class="secondary" id="printBtn">Imprimer / Enregistrer en PDF</button></div>
+</section>
+<section class="card">
+  <h2>5. Rappel des formules</h2>
+  <p><strong>Temps de rotation (TAT)</strong> = Temps de fin (CT) − Temps d'arrivée (AT).</p>
+  <p><strong>Temps d'attente (WT)</strong> = Temps de rotation (TAT) − Temps d'exécution (BT).</p>
+  <p><strong>Temps de rotation moyen</strong> = Somme des TAT ÷ Nombre de processus.</p>
+  <p><strong>Temps d'attente moyen</strong> = Somme des WT ÷ Nombre de processus.</p>
+  <p class="hint">Convention : une priorité numérique plus petite est considérée comme plus élevée par défaut. Vous pouvez inverser cette règle dans les paramètres.</p>
+</section>
+</main>
+<footer>Simulateur pédagogique d'ordonnancement CPU — HTML, CSS et JavaScript</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+let processData = [], lastResults = null, lastSegments = [];
+const palette = ['#bfdbfe','#bbf7d0','#fde68a','#fbcfe8','#ddd6fe','#fed7aa','#a5f3fc','#fecaca','#d9f99d','#c7d2fe'];
+function addRow(p={id:'P'+(processData.length+1),arrival:0,burst:4,priority:1}) {
+  const tr=document.createElement('tr');
+  tr.innerHTML=`<td><input aria-label="Nom du processus" class="pid" value="${p.id}"></td>
+  <td><input aria-label="Temps d'arrivée" class="arrival" type="number" min="0" step="1" value="${p.arrival}"></td>
+  <td><input aria-label="Temps d'exécution" class="burst" type="number" min="1" step="1" value="${p.burst}"></td>
+  <td><input aria-label="Priorité" class="priority" type="number" step="1" value="${p.priority}"></td>
+  <td><button type="button" class="danger remove">Supprimer</button></td>`;
+  tr.querySelector('.remove').addEventListener('click',()=>{tr.remove(); renumberIfNeeded();});
+  $('processRows').appendChild(tr);
+}
+function renumberIfNeeded(){}
+function readProcesses(){
+  const rows=[...$('processRows').querySelectorAll('tr')];
+  if(!rows.length) throw Error('Ajoutez au moins un processus.');
+  const ids=new Set();
+  return rows.map((tr,i)=>{
+    const id=tr.querySelector('.pid').value.trim();
+    const arrival=Number(tr.querySelector('.arrival').value);
+    const burst=Number(tr.querySelector('.burst').value);
+    const priority=Number(tr.querySelector('.priority').value);
+    if(!id) throw Error(`Le nom du processus ${i+1} est vide.`);
+    if(ids.has(id)) throw Error(`Le nom « ${id} » est utilisé plusieurs fois.`);
+    ids.add(id);
+    if(!Number.isInteger(arrival)||arrival<0) throw Error(`Arrivée invalide pour ${id} : utilisez un entier positif ou nul.`);
+    if(!Number.isInteger(burst)||burst<1) throw Error(`Exécution invalide pour ${id} : utilisez un entier supérieur ou égal à 1.`);
+    if(!Number.isFinite(priority)) throw Error(`Priorité invalide pour ${id}.`);
+    return {id,arrival,burst,priority,index:i,remaining:burst};
+  });
+}
+function priorityCompare(a,b){
+  const direction=$('priorityRule').value==='low'?1:-1;
+  return (a.priority-b.priority)*direction || a.arrival-b.arrival || a.index-b.index;
+}
+function fcfs(ps){
+  const order=[...ps].sort((a,b)=>a.arrival-b.arrival||a.index-b.index);
+  let t=0, seg=[];
+  for(const p of order){if(t<p.arrival){seg.push({id:'Inactif',start:t,end:p.arrival});t=p.arrival;}
+    seg.push({id:p.id,start:t,end:t+p.burst});p.completion=t+p.burst;t+=p.burst;}
+  return seg;
+}
+function nonPreemptive(ps, mode){
+  const pending=[...ps], seg=[];let t=0;
+  while(pending.length){
+    const ready=pending.filter(p=>p.arrival<=t);
+    if(!ready.length){const next=Math.min(...pending.map(p=>p.arrival));seg.push({id:'Inactif',start:t,end:next});t=next;continue;}
+    ready.sort(mode==='sjf'?(a,b)=>a.burst-b.burst||a.arrival-b.arrival||a.index-b.index:priorityCompare);
+    const p=ready[0];pending.splice(pending.indexOf(p),1);
+    seg.push({id:p.id,start:t,end:t+p.burst});t+=p.burst;p.completion=t;
+  }
+  return seg;
+}
+function preemptive(ps, mode){
+  const seg=[];let t=0,done=0,current=null;
+  while(done<ps.length){
+    const ready=ps.filter(p=>p.arrival<=t&&p.remaining>0);
+    if(!ready.length){
+      const next=Math.min(...ps.filter(p=>p.remaining>0).map(p=>p.arrival));
+      seg.push({id:'Inactif',start:t,end:next});t=next;current=null;continue;
+    }
+    ready.sort(mode==='srtf'?(a,b)=>a.remaining-b.remaining||a.arrival-b.arrival||a.index-b.index:priorityCompare);
+    const p=ready[0];p.remaining--; 
+    if(seg.length&&seg[seg.length-1].id===p.id&&seg[seg.length-1].end===t)seg[seg.length-1].end++;
+    else seg.push({id:p.id,start:t,end:t+1});
+    t++;current=p;
+    if(p.remaining===0){p.completion=t;done++;}
+  }
+  return seg;
+}
+function roundRobin(ps, quantum){
+  const sorted=[...ps].sort((a,b)=>a.arrival-b.arrival||a.index-b.index);
+  let t=0,i=0,queue=[],done=0,seg=[];
+  while(done<ps.length){
+    if(!queue.length&&i<sorted.length&&t<sorted[i].arrival){
+      seg.push({id:'Inactif',start:t,end:sorted[i].arrival});t=sorted[i].arrival;
+    }
+    while(i<sorted.length&&sorted[i].arrival<=t)queue.push(sorted[i++]);
+    if(!queue.length)continue;
+    const p=queue.shift(),run=Math.min(quantum,p.remaining),start=t;
+    t+=run;p.remaining-=run;
+    seg.push({id:p.id,start,end:t});
+    while(i<sorted.length&&sorted[i].arrival<=t)queue.push(sorted[i++]);
+    if(p.remaining>0)queue.push(p);else{p.completion=t;done++;}
+  }
+  return seg;
+}
+function calculate(){
+  const ps=readProcesses();
+  const algo=$('algorithm').value;
+  let segments;
+  if(algo==='fcfs')segments=fcfs(ps);
+  else if(algo==='sjf')segments=nonPreemptive(ps,'sjf');
+  else if(algo==='srtf')segments=preemptive(ps,'srtf');
+  else if(algo==='rr'){
+    const q=Number($('quantum').value);
+    if(!Number.isInteger(q)||q<1)throw Error('Le quantum doit être un entier supérieur ou égal à 1.');
+    segments=roundRobin(ps,q);
+  } else if($('priorityMode').value==='pre')segments=preemptive(ps,'priority');
+  else segments=nonPreemptive(ps,'priority');
+  const results=ps.map(p=>({...p,tat:p.completion-p.arrival,wait:p.completion-p.arrival-p.burst}));
+  if(results.some(r=>r.wait<0))throw Error('Erreur de calcul : temps d’attente négatif.');
+  lastResults=results;lastSegments=segments;
+  renderGantt(segments);renderResults(results);
+  $('message').innerHTML='<div class="status">Simulation terminée avec succès.</div>';
+}
+function renderGantt(segments){
+  const gantt=$('gantt'),timeline=$('timeline');gantt.innerHTML='';timeline.innerHTML='';
+  const total=Math.max(...segments.map(s=>s.end),1),scale=65;
+  const colors={};let colorIndex=0;
+  segments.forEach(s=>{
+    if(s.id!=='Inactif'&&!colors[s.id])colors[s.id]=palette[colorIndex++%palette.length];
+    const width=(s.end-s.start)*scale;
+    const div=document.createElement('div');div.className='block';div.style.width=width+'px';div.style.background=s.id==='Inactif'?'#e2e8f0':colors[s.id];
+    div.innerHTML=`<span>${s.id}</span><small>${s.start} – ${s.end}</small>`;gantt.appendChild(div);
+  });
+  timeline.style.width=(total*scale)+'px';
+  for(let t=0;t<=total;t++){const tick=document.createElement('span');tick.className='tick';tick.style.left=(t*scale)+'px';tick.textContent=t;timeline.appendChild(tick);}
+}
+function renderResults(rs){
+  const sorted=[...rs].sort((a,b)=>a.index-b.index);
+  $('results').innerHTML=sorted.map(r=>`<tr><td>${escapeHtml(r.id)}</td><td>${r.arrival}</td><td>${r.burst}</td><td>${r.priority}</td><td>${r.completion}</td><td>${r.tat}</td><td>${r.wait}</td></tr>`).join('');
+  const avg=(key)=>rs.reduce((s,r)=>s+r[key],0)/rs.length;
+  $('avgTat').textContent=avg('tat').toFixed(2);
+  $('avgWait').textContent=avg('wait').toFixed(2);
+  $('count').textContent=rs.length;
+}
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+$('algorithm').addEventListener('change',()=>{
+  $('quantumWrap').hidden=$('algorithm').value!=='rr';
+  $('priorityWrap').hidden=$('algorithm').value!=='priority';
+});
+$('addBtn').addEventListener('click',()=>addRow());
+$('runBtn').addEventListener('click',()=>{try{calculate();}catch(e){$('message').innerHTML=`<div class="status" style="background:#fef2f2;color:#991b1b">${escapeHtml(e.message)}</div>`;}});
+$('exampleBtn').addEventListener('click',()=>{
+  $('processRows').innerHTML='';
+  [{id:'P1',arrival:0,burst:7,priority:2},{id:'P2',arrival:2,burst:4,priority:1},{id:'P3',arrival:4,burst:1,priority:3},{id:'P4',arrival:5,burst:4,priority:2}].forEach(addRow);
+  $('message').innerHTML='<div class="status">Exemple chargé. Choisissez un algorithme puis lancez le calcul.</div>';
+});
+$('resetBtn').addEventListener('click',()=>{
+  $('processRows').innerHTML='';addRow({id:'P1',arrival:0,burst:5,priority:1});addRow({id:'P2',arrival:1,burst:3,priority:2});
+  $('gantt').innerHTML='<div style="padding:20px;color:#64748b">Lancez une simulation pour afficher le diagramme.</div>';$('timeline').innerHTML='';
+  $('results').innerHTML='<tr><td colspan="7" class="hint">Aucun résultat pour le moment.</td></tr>';
+  $('avgTat').textContent=$('avgWait').textContent=$('count').textContent='—';lastResults=null;lastSegments=[];$('message').innerHTML='';
+});
+$('csvBtn').addEventListener('click',()=>{
+  if(!lastResults){alert('Effectuez d’abord une simulation.');return;}
+  const rows=[['Processus','Arrivée','Exécution','Priorité','Fin','Rotation','Attente'],...lastResults.map(r=>[r.id,r.arrival,r.burst,r.priority,r.completion,r.tat,r.wait])];
+  const csv='\uFEFF'+rows.map(row=>row.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(';')).join('\r\n');
+  const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download='resultats_ordonnancement.csv';a.click();URL.revokeObjectURL(url);
+});
+$('printBtn').addEventListener('click',()=>window.print());
+addRow({id:'P1',arrival:0,burst:5,priority:1});addRow({id:'P2',arrival:1,burst:3,priority:2});
+</script>
+</body>
+</html>
